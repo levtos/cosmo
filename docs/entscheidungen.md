@@ -1,4 +1,6 @@
-# Offene Entscheidungen für Benni
+# Entscheidungen für Benni
+
+Die Punkte 1–6 sind weiterhin offen. Punkt 7 hält Bennis Vorgabe zur Benennung fest. Über die technische Umsetzung entscheidet Benni nach dem Review.
 
 1. **Bauform und Bedienumfang.** Empfehlung: Native HA-Integration per HACS. Im ersten Schnitt Status, Diagnose, Pause und Override über die üblichen HA-Bedienflächen. Eine eigene Fachansicht nur bei belegtem Bedarf als Modul der gemeinsamen UX.
 2. **Erste Engine und erster Aktor.** Empfehlung: Kuschel (`benni_climate_policy`), ein bestätigtes Ziel für absoluten Temperatursollwert. Zuerst Schattenbetrieb, danach kontrollierter Schreibwechsel. Frische Öffnungsfreigabe und ein tatsächlich rücklesbarer Sollwert sind Voraussetzung. Du legst Ziel, sichere Zustände und zulässige Grenzen in der Engine-Abnahme fest.
@@ -6,3 +8,5 @@
 4. **Zeitgrenzen und Rückfall.** Empfehlung: Du bestätigst Schrittweite, Takt, Mindestabstand, Startsperre, Entprellfenster und Wunsch-/Belegalter je Zielprofil. Resend im Pilot aus, bis Abnahmetests Idempotenz und sichere Rückmeldung belegen. Wo eine Schutzaktion erforderlich ist, entscheidet die Engine anhand ihres eigenen belegten Schutzvertrags. Es gibt keinen pauschalen Schaltbefehl bei HA/Prisma-Ausfall.
 5. **Nachweistiefe und Ausfallverhalten.** Empfehlung: Prisma liefert über Traber einen datensparsamen Nachweis je Aktionskontext und beobachtetem Ziel. Ohne frische, für den Pilot geeignete Beobachtungs- und Herkunftsfähigkeit keine Pilotfreigabe. Nach einem unbelegten Versuch bleibt das Ziel gesperrt, bis es sicher abgeglichen wurde. Kläre vor Go auch sichtbare Aufbewahrungsdauer und Exportumfang.
 6. **Erzeuger- und Zielzulassung.** Empfehlung: interne HA-Integrationsschnittstelle mit serverseitig je Engine gebundener Kennung, Ziel- und Aktionsfreigabe. Diagnose und Override getrennt absichern. Eine allgemeine öffentliche Schreibschnittstelle erst bei einem konkreten Bedarf entscheiden.
+
+7. **Benannte Ausführer je Engine oder Modul.** Benni hat den fachlichen Bedarf festgelegt. Jeder Ausführer hat einen Namen aus Einhornname und Cosmo, etwa „Funkel-Cosmo“ für Licht und „Kuschel-Cosmo“ für Klima. Der Name erscheint bei jeder beteiligten Engine in Log, Diagnose und Cosmo-Nachweis. **Empfehlung von Claude und Codex zur Freigabe:** Variante B mit einem Cosmo-Kern und eigenen benannten Spuren, je einer begrenzten Warteschlange, eigener Diagnose und separater Abschaltung. Vorrang und Sperren für ein gemeinsam genutztes Ziel liegen im Kern. Variante A erlaubt getrennte Neustarts, braucht für dasselbe Ziel aber eine gemeinsame Koordination über Prozessgrenzen. Der [Variantenvergleich](entwurf.md#benannte-ausführer-und-varianten) begründet die Empfehlung.

@@ -8,17 +8,34 @@ Eine native HA-Integration pro Installation verwendet lokale HA-Dienste und den 
 
 Eine eigenständige App müsste HA-Verbindung, Authentifizierung, Kontext-Bezug und Wiederanlauf zusätzlich betreiben. Traber als Ausführer widerspräche der Aufgabenteilung vom 27. November. Native HA-Integration per HACS geht deshalb als Empfehlung ins Review. Frontend und Backend folgen der in ADR 0001 und control#17 festgelegten Verantwortungsgrenze. [HA-Entitätsmodell](https://contributors.home-assistant.io/core/entities/entity-class/) · [Levtos HACS-Workflow](https://github.com/Levtos/control/blob/main/docs/workflow/hacs-release-workflow.md)
 
+## Benannte Ausführer und Varianten
+
+Bennis Vorgabe ist ein eigener, benannter Ausführer je Engine oder Modul. „Funkel-Cosmo“ führt die Wünsche der Lichtlogik aus, „Kuschel-Cosmo“ die der Klima-Policy. Der Name muss auch bei Fehlern und über Prozess- oder Ereignisgrenzen hinweg sichtbar sein.
+
+| Variante | Vorteile | Aufwand und Risiken |
+| --- | --- | --- |
+| A · Eine Cosmo-Instanz oder ein Prozess je Engine | Getrennte Neustarts und stärkere Laufzeitisolation bei tatsächlich getrennten Prozessen. Eigene Warteschlangen, Logs und Diagnose sind natürlich zuzuordnen. | Gemeinsamer Quellcode allein koordiniert keine Laufzeiten. Für gemeinsam genutzte Ziele braucht A einen zentralen Schiedsrichter oder gemeinsam synchronisierten Zustand für Verriegelung, Vorrang, Abkühlzeit, Override und offene Versuche. Getrennte Verbindungen, Wiederanlauf und Korrelation erhöhen den Betriebs- und Prüfaufwand. |
+| B · Ein Cosmo-Kern mit benannten Spuren | Je Spur eigene Warteschlange, Name in jeder zugehörigen Logzeile, eigene Diagnose und einzelne Abschaltung. Zeitregeln, Vorrang und Zielsperren greifen an einer Stelle. Ein gemeinsames Journal erleichtert den Nachweis über verspätete Rückmeldungen hinweg. | HA-Reload und Ausfall des gemeinsamen Kerns betreffen alle Spuren. Begrenzte Warteschlangen und getrennte Verarbeitung von Spurfehlern schützen die anderen Spuren im regulären Betrieb. Gemeinsam genutzte Infrastruktur bleibt eine gemeinsame Fehlerquelle. |
+
+**Empfehlung von Claude und Codex ist B.** Damit bleibt die [Entscheidung vom 27. November](https://github.com/Levtos/prisma/issues/176#issuecomment-7215660352) erhalten. Der Kern führt Schaltregeln einmal aus und entscheidet Konflikte dort, wo er auch die Zielressource sperrt. Die Spuren trennen Bedienung und Aufträge. Eine Zusage getrennter Prozessverfügbarkeit würde Variante A erfordern. Die technische Wahl wird im [Design-Issue #2](https://github.com/Levtos/cosmo/issues/2) freigegeben.
+
 ## Wunschvertrag und Zulassung
 
-Vorschlag für eine versionierte, interne HA-Integrationsschnittstelle. Die registrierte Engine erhält einen an ihre Identität und erlaubte Ziele gebundenen Zugang. Engine-Zulassung setzt einen übernommenen Prisma-Erzeuger voraus. HA-Integrationen im Prozess bilden eine gemeinsame Vertrauensgrenze. Bedienaktionen prüfen HA-Autorisierung separat.
+Vorschlag für eine versionierte, interne HA-Integrationsschnittstelle. Die registrierte Engine oder das Modul erhält einen Zugang, der serverseitig an eine stabile Spurkennung, den eindeutigen Anzeigenamen, die übernommene Prisma-`producer_id` und erlaubte Ziele gebunden ist. Cosmo bezieht die Zuordnung aus der Registrierung. Ein Aufrufer kann weder Namen noch Erzeuger für einen Einzelwunsch vorgeben. HA-Integrationen im Prozess bilden eine gemeinsame Vertrauensgrenze. Bedienaktionen prüfen HA-Autorisierung separat.
 
 | Eingabe | Zweck |
 | --- | --- |
 | Vertragsversion, Wunsch-ID, Reihenfolge | Version prüfen. Identische Wiederholung liefert denselben Status. Gleiche ID mit geändertem Inhalt wird abgewiesen. Überholte Wünsche werden verworfen. |
-| Engine-Zugang und stabiler Zielschlüssel | Serverseitig gebundene Erzeugerkennung, Ziel- und Aktionsgrenzen und Zielvorrang. Zielalias und Gruppen müssen auf gemeinsame Sperrschlüssel abgebildet werden. |
+| Engine-Zugang und stabiler Zielschlüssel | Serverseitig gebundene Spur, Name und Erzeugerkennung sowie Ziel- und Aktionsgrenzen und Zielvorrang. Zielalias und Gruppen müssen auf gemeinsame Sperrschlüssel abgebildet werden. |
 | Absolute Aktion, Sollwert und Gültigkeit | Pro Zieltyp festes Schema. Cosmo ermittelt lokale Fristen mit monotoner Uhr und akzeptiert nur begrenzte Lebensdauer. Die Engine kann den Wunsch widerrufen oder ersetzen. |
 | Begründung und Belegreferenzen | Vertrags-ID, benötigte Felder, Wert, Status und Aktualität. Cosmo prüft aktuelle Eignung und Übereinstimmung der referenzierten Fakten. Bei widersprechendem oder fehlendem Beleg ist eine neue Engine-Entscheidung nötig. |
 | Ergebnis | Wunschstatus und Grund, Wartefrist, Versuchsstatus, Herkunftsanmeldung und Wirkungsbeleg als getrennte Angaben. |
+
+## Betrieb der Spuren
+
+- Jede Spur hat eine eigene begrenzte Warteschlange und ihren eigenen Zustand für Annahme, Ablehnung, Terminierung und Diagnose. Eine volle Spur weist weitere Wünsche dieser Spur sichtbar ab. Andere Spuren können unabhängige Ziele weiter bedienen.
+- Der Kern normalisiert Zielalias und Gruppen auf gemeinsam gesperrte Ressourcen. Er berücksichtigt nur zulässige, eingeschaltete Spuren und besitzt Vorrang, Zielverriegelung, Abkühlzeit, Override und den Abgleich offener Versuche. Ein Spurwechsel setzt diese Regeln nicht zurück. Bei Konflikten protokolliert der Kern die beteiligten Ausführer, Gewinner oder Blockade und den Grund.
+- Eine autorisierte Abschaltung stoppt Annahme und weitere Schritte der Spur und verwirft wartende Wünsche. Die bereits gestarteten Versuche bleiben der Spur zugeordnet und werden weiter abgeglichen. Andere Spuren bleiben betriebsfähig. Für dasselbe Ziel gilt eine offene Sperre weiter. Die Abschaltung bleibt über Neustart und Reload erhalten. Wiederfreigabe braucht einen neuen Wunsch und die üblichen frischen Belege.
 
 ## Zustände und Konkurrenz
 
@@ -39,15 +56,19 @@ Alle Fristen derselben Laufzeit beruhen auf einer monotonen Uhr. Der Entwurf fü
 
 ## Diagnose und Prüfplan
 
+Cosmo übernimmt die serverseitige Spurkennung und den Namen in Wunsch, Entscheidung, Versuch und Belegzuordnung. Jeder zugehörige Cosmo-Logeintrag trägt den sichtbaren Namen. Mehrspurige Ereignisse nennen alle betroffenen Ausführer mit ihrer Rolle. Reine HA-weite Lebenszyklusereignisse ohne Spurbezug heißen „Cosmo-System“. Sobald ein Systemereignis bekannte Spuren betrifft, nennt es diese oder erzeugt zusätzliche Einträge pro Spur. Wunsch- und Versuchsbezug bleiben bei asynchroner Bearbeitung, später Quittung, Resend und Neustart erhalten.
+
+Der gespeicherte Ausführername am Versuch hält alte Nachweise bei späteren Umbenennungen verständlich. Cosmo verbindet ihn über den Aktionskontext mit dem beobachteten Prisma-Beleg. Traber erhält weiterhin die echte `producer_id` der Engine. Cosmo zeigt einen fremden oder nicht zugeordneten Zustandswechsel als solchen an. Eine angezeigte Spur, die auf Klärung wartet, wird dadurch nicht zum Urheber. Diagnose, Nachweis und Export lassen sich nach Ausführer und Ziel filtern.
+
 Deutsche Zustände und direkte Handlungsanweisung, etwa „Wunsch angenommen“, „Abkühlzeit läuft“, „Manuell übersteuert“, „Versuch ohne Rückmeldung“ und „Wirkung bestätigt“. Pro Ziel nur die nötige, zeitlich begrenzte Diagnose speichern. Intern verwendete Korrelationen bleiben geschützt. Bedienaktionen und Diagnosezugriff werden unabhängig autorisiert. Eine eigene UI nutzt Zustandsmodell und gemeinsame Komponenten aus ADR 0001 und control#17.
 
 | Ebene | Prüffälle |
 | --- | --- |
-| Deterministischer Kern | Grenzzeitpunkte für alle Timer, quantisierte Rampe, zwei Engines und Gleichstand, gleiche und überholte Wünsche, Override und sofortiger Abbruch, `unknown`/ `unavailable`/ `stale` bei weiterhin sichtbarem Skalar, Ablauf mitten im Schritt, partielle Fehler, Reload und Prozessabbruch vor und nach HA-Aufruf, begrenztes Resend. |
-| HA-Kern | Synthetische Ziele, unterschiedliche Erzeuger und Kontexte, tatsächlich übergebener Kontext, Ablehnung unzulässiger Aufträge und Bedienung, Verlust von Traber, Anmeldung akzeptiert/abgelehnt/unklar, Reload und neuer Kontext je Versuch. |
+| Deterministischer Kern | Zwei getrennte Warteschlangen, volle oder abgeschaltete Spur bei weiterlaufender anderer Spur, keine Wiederaufnahme alter Wünsche, gemeinsamer Zielvorrang auch bei Zielalias und gemeinsame Abkühlzeit nach Spurwechsel. Grenzzeitpunkte für alle Timer, quantisierte Rampe, zwei Engines und Gleichstand, gleiche und überholte Wünsche, Override und sofortiger Abbruch, `unknown`/ `unavailable`/ `stale` bei weiterhin sichtbarem Skalar, Ablauf mitten im Schritt, partielle Fehler, Reload und Prozessabbruch vor und nach HA-Aufruf, begrenztes Resend. |
+| HA-Kern | Log, Diagnose und alle Nachweisstufen mit richtigen Spurnamen auch bei Ablehnung, Konflikt, spätem Beleg und Reload. Eine bereits übergebene Aktion bleibt nach Abschaltung im Abgleich. Synthetische Ziele, unterschiedliche Erzeuger und Kontexte, tatsächlich übergebener Kontext, Ablehnung unzulässiger Aufträge und Bedienung, Verlust von Traber, Anmeldung akzeptiert/abgelehnt/unklar, Reload und neuer Kontext je Versuch. |
 | Prisma + Traber | Gepinnte Revisionen und beide Update-Reihenfolgen für Schnittstellenzusätze. Beobachtung vor/nach Anmeldung, fremder oder späterer Wechsel, gleicher Sollwert und konkurrierender Auftrag, Quittung ohne Wirkung, optimistisches Echo, Epochenwechsel, Zugriffsschutz und unveränderte HA-v1-Vergleichstests. |
 | Engine-Anschluss | Offline-Matrix für Belege und Ausfallregeln. Schattenbetrieb vergleicht Wünsche ohne Cosmo-Aufruf. Beim späteren Cutover genau ein automatischer Schreiber pro Ziel. Beim Rückweg zuerst Cosmo-Ziel sperren und abgleichen, danach den Legacy-Pfad bewusst aktivieren. Engine-Anschluss nach Prisma-Plattform-Abnahme und eigener Engine-Abnahme. |
 
-Das Design-Issue hält Vertragsform, Ausfallszenarien, Pilotgrenze und Entscheidung über notwendige Änderungen in Prisma und Traber fest. Claude prüft den Design-PR. Benni dokumentiert seine Entscheidungen und sein Go im Design-Issue. Erst dann darf Produktivcode entstehen.
+Das Design-Issue hält die Wahl der Ausführervariante, Vertragsform, Ausfallszenarien, Pilotgrenze und die Entscheidung über notwendige Änderungen in Prisma und Traber fest. Claude prüft den Design-PR. Benni dokumentiert seine Entscheidungen und sein Go im Design-Issue. Erst dann darf Produktivcode entstehen.
 
 Querverweise für den Wirkungsnachweis: [Prisma #263](https://github.com/Levtos/prisma/issues/263) · [Traber #2](https://github.com/Levtos/traber/issues/2).
